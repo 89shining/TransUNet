@@ -67,9 +67,9 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             slice = image[ind, :, :]
             gt_slice = label[ind, :, :]  # 对应层的GT
 
-            # ======== 新增：空层过滤 ========
-            if np.max(gt_slice) == 0:
-                continue  # 这一层GT完全为空，跳过预测
+            # # ======== 新增：空层过滤 ========
+            # if np.max(gt_slice) == 0:
+            #     continue  # 这一层GT完全为空，跳过预测
             # =================================
 
             x, y = slice.shape[0], slice.shape[1]
