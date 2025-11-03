@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import torch
 from medpy import metric
@@ -64,6 +65,13 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
         prediction = np.zeros_like(label)
         for ind in range(image.shape[0]):
             slice = image[ind, :, :]
+            gt_slice = label[ind, :, :]  # 对应层的GT
+
+            # ======== 新增：空层过滤 ========
+            if np.max(gt_slice) == 0:
+                continue  # 这一层GT完全为空，跳过预测
+            # =================================
+
             x, y = slice.shape[0], slice.shape[1]
             if x != patch_size[0] or y != patch_size[1]:
                 slice = zoom(slice, (patch_size[0] / x, patch_size[1] / y), order=3)  # previous using 0
@@ -90,13 +98,35 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
         metric_list.append(calculate_metric_percase(prediction == i, label == i))
 
     if test_save_path is not None:
+        os.makedirs(test_save_path, exist_ok=True)
+
+        import re
+        match = re.search(r'\d+', case)
+        case_id = int(match.group(0)) if match else 0
+        save_name = f"GTVp_{case_id:03d}.nii.gz"
+        pred_path = os.path.join(test_save_path, save_name)
+
+        img_path = os.path.join(test_save_path, case + "_img.nii.gz")
+        gt_path = os.path.join(test_save_path, case + "_gt.nii.gz")
+
         img_itk = sitk.GetImageFromArray(image.astype(np.float32))
-        prd_itk = sitk.GetImageFromArray(prediction.astype(np.float32))
+        prd_itk = sitk.GetImageFromArray(prediction.astype(np.uint8))
         lab_itk = sitk.GetImageFromArray(label.astype(np.float32))
-        img_itk.SetSpacing((1, 1, z_spacing))
-        prd_itk.SetSpacing((1, 1, z_spacing))
-        lab_itk.SetSpacing((1, 1, z_spacing))
-        sitk.WriteImage(prd_itk, test_save_path + '/'+case + "_pred.nii.gz")
-        sitk.WriteImage(img_itk, test_save_path + '/'+ case + "_img.nii.gz")
-        sitk.WriteImage(lab_itk, test_save_path + '/'+ case + "_gt.nii.gz")
+
+        ref_path = os.path.join("/home/wusi/SAMdata/20250711_GTVp/datanii/test_nii", case, "image.nii.gz")
+        if os.path.exists(ref_path):
+            ref_img = sitk.ReadImage(ref_path)
+            for itk_img in [img_itk, prd_itk, lab_itk]:
+                itk_img.CopyInformation(ref_img)
+            print(f"已继承原始 CT 空间信息: {case}")
+        else:
+            print(f"未找到参考 CT: {ref_path}，使用默认 spacing=(1,1,{z_spacing})")
+            for itk_img in [img_itk, prd_itk, lab_itk]:
+                itk_img.SetSpacing((1, 1, z_spacing))
+
+        sitk.WriteImage(prd_itk, pred_path)
+        sitk.WriteImage(img_itk, img_path)
+        sitk.WriteImage(lab_itk, gt_path)
+        print(f"已保存预测文件: {save_name}")
+
     return metric_list
